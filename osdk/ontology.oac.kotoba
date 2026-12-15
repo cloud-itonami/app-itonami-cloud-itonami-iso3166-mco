@@ -1,0 +1,116 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-iso3166-mco
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.monacomarketentrycompliance.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-iso3166-mco")
+  (:iri-base "https://itonami.cloud/ns/monaco-market-entry-compliance#")
+
+  (class :monaco-market-entry-compliance/MarketEntryApplication
+    (:extends [:kotoba/Resource])
+    (:implements [:monaco-market-entry-compliance/DomainGovernedArtifact])
+    (:primary-key :monaco-market-entry-compliance/entityId)
+    (:required [:monaco-market-entry-compliance/entityId :monaco-market-entry-compliance/applicantName :monaco-market-entry-compliance/declaredActivityCategory :monaco-market-entry-compliance/filingTimestamp :monaco-market-entry-compliance/isResidentEntity])
+    (:invariant "A MarketEntryApplication cannot advance past the 'clearance' phase unless at least one RciClearanceRecord of the required clearanceType exis")
+    (:meaning "State-machine governor that enforces phase transitions and HARD gates (rci-clearance-missing, fiscal-declaration-unverified) before allowing"))
+
+  (class :monaco-market-entry-compliance/RciClearanceRecord
+    (:extends [:kotoba/Resource])
+    (:implements [:monaco-market-entry-compliance/DomainGovernedArtifact])
+    (:primary-key :monaco-market-entry-compliance/entityId)
+    (:required [:monaco-market-entry-compliance/entityId :monaco-market-entry-compliance/clearanceType :monaco-market-entry-compliance/issuingAuthority :monaco-market-entry-compliance/issuedTimestamp :monaco-market-entry-compliance/isExpired])
+    (:invariant "For any MarketEntryApplication in phase 'closure', there must exist a FiscalDeclaration with isVerified=true and fiscalYear matching the cur")
+    (:meaning "Invariant gate ensuring that no application reaches 'closure' phase without a verified FiscalDeclaration for the current fiscal year."))
+
+  (class :monaco-market-entry-compliance/FiscalDeclaration
+    (:extends [:kotoba/Resource])
+    (:implements [:monaco-market-entry-compliance/DomainGovernedArtifact])
+    (:primary-key :monaco-market-entry-compliance/entityId)
+    (:required [:monaco-market-entry-compliance/entityId :monaco-market-entry-compliance/declarationType :monaco-market-entry-compliance/fiscalYear :monaco-market-entry-compliance/reportedRevenue :monaco-market-entry-compliance/isVerified])
+    (:invariant "Every StatuteProvision with effectiveDate <= filingTimestamp and isAmended=false must be satisfied by the corresponding MarketEntryApplicati")
+    (:meaning "Evaluates whether an application satisfies all applicable StatuteProvisions at the time of filing."))
+
+  (class :monaco-market-entry-compliance/StatuteProvision
+    (:extends [:kotoba/Resource])
+    (:implements [:monaco-market-entry-compliance/DomainGovernedArtifact])
+    (:primary-key :monaco-market-entry-compliance/entityId)
+    (:required [:monaco-market-entry-compliance/entityId :monaco-market-entry-compliance/provisionCode :monaco-market-entry-compliance/chapterTitle :monaco-market-entry-compliance/effectiveDate :monaco-market-entry-compliance/isAmended])
+    (:invariant "No two RegionalCultureEntry records may share the same (category, nameLocal) pair, and every cataloged entry must be linked to exactly one C")
+    (:meaning "Ensures the regional-culture catalog maintains referential integrity and prevents duplicate or orphaned entries."))
+
+  (class :monaco-market-entry-compliance/RegionalCultureEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:monaco-market-entry-compliance/DomainGovernedArtifact])
+    (:primary-key :monaco-market-entry-compliance/entityId)
+    (:required [:monaco-market-entry-compliance/entityId :monaco-market-entry-compliance/category :monaco-market-entry-compliance/nameLocal :monaco-market-entry-compliance/isProtected :monaco-market-entry-compliance/catalogedTimestamp])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A catalog entry for Monaco's regional cultural heritage (dishes, protected products, crafts, festivals, heritage sites)."))
+
+  (class :monaco-market-entry-compliance/CompliancePhase
+    (:extends [:kotoba/Resource])
+    (:implements [:monaco-market-entry-compliance/DomainGovernedArtifact])
+    (:primary-key :monaco-market-entry-compliance/entityId)
+    (:required [:monaco-market-entry-compliance/entityId :monaco-market-entry-compliance/phaseName :monaco-market-entry-compliance/enteredTimestamp :monaco-market-entry-compliance/exitedTimestamp :monaco-market-entry-compliance/isTerminal])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A named phase in the market-entry compliance lifecycle, tracked through the governor state machine."))
+
+  (relation :monaco-market-entry-compliance/applicationHasClearance
+    (:from :monaco-market-entry-compliance/MarketEntryApplication)
+    (:to :monaco-market-entry-compliance/RciClearanceRecord)
+    (:foreign-key :monaco-market-entry-compliance/entityId))
+
+  (relation :monaco-market-entry-compliance/applicationHasFiscalDeclaration
+    (:from :monaco-market-entry-compliance/MarketEntryApplication)
+    (:to :monaco-market-entry-compliance/FiscalDeclaration)
+    (:foreign-key :monaco-market-entry-compliance/entityId))
+
+  (relation :monaco-market-entry-compliance/clearanceGovernsPhase
+    (:from :monaco-market-entry-compliance/RciClearanceRecord)
+    (:to :monaco-market-entry-compliance/CompliancePhase)
+    (:foreign-key :monaco-market-entry-compliance/entityId))
+
+  (relation :monaco-market-entry-compliance/statuteProvisionInformsApplication
+    (:from :monaco-market-entry-compliance/StatuteProvision)
+    (:to :monaco-market-entry-compliance/MarketEntryApplication)
+    (:foreign-key :monaco-market-entry-compliance/entityId))
+
+  (relation :monaco-market-entry-compliance/cultureEntryCatalogedUnder
+    (:from :monaco-market-entry-compliance/RegionalCultureEntry)
+    (:to :monaco-market-entry-compliance/CompliancePhase)
+    (:foreign-key :monaco-market-entry-compliance/entityId))
+
+  (action :monaco-market-entry-compliance/file-market-entry-application
+    (:target :monaco-market-entry-compliance/MarketEntryApplication)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Creates a new market-entry application record and transitions the associated compliance phase to 'intake'."))
+
+  (action :monaco-market-entry-compliance/issue-rci-clearance
+    (:target :monaco-market-entry-compliance/RciClearanceRecord)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Issues a declaration-receipt or administrative-authorization clearance against an existing market-entry application."))
+
+  (action :monaco-market-entry-compliance/verify-fiscal-declaration
+    (:target :monaco-market-entry-compliance/FiscalDeclaration)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Marks a fiscal declaration as verified by the Direction des Services Fiscaux, satisfying the fiscal-declaration-unverified HARD gate."))
+
+  (action :monaco-market-entry-compliance/advance-compliance-phase
+    (:target :monaco-market-entry-compliance/CompliancePhase)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Transitions a compliance phase from its current state to the next phase in the market-entry lifecycle."))
+
+  (action :monaco-market-entry-compliance/catalog-regional-culture
+    (:target :monaco-market-entry-compliance/RegionalCultureEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Adds a new regional-culture entry (dish, craft, festival, etc.) to the Monaco culture catalog."))
+
+)
